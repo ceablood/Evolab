@@ -21,7 +21,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from .species_db import Species
+from .species_db import Species, is_native
 from .foodweb import build_diet, can_eat
 
 UNASSIMILATED = 0.2      # tüketimin sindirilmeyen kısmı (Ecopath varsayılanı)
@@ -153,7 +153,7 @@ class PopulationModel:
         self.predrate_star = np.where(b > 0, pred / np.maximum(b, 1e-12), 0)
         self.t_opt = np.array([s.t_opt for s in species], dtype=float)
         self.t_tol = np.array([s.t_tol for s in species], dtype=float)
-        self.native = np.array([s.home in (region.key, "*") for s in species])
+        self.native = np.array([is_native(s, region) for s in species])
         self.hab_ok = np.array([bool(set(s.habitats) & hab) or s.is_detritus for s in species])
         self.toxic_naive = np.zeros((n, n))
         self.extra_m0 = np.zeros(n)      # yabancı türler için yoğunluk bağımlı ek ölüm
@@ -198,7 +198,7 @@ class PopulationModel:
         self.is_prod[j] = sp.is_producer
         self.is_cons[j] = bool(sp.eats)
         self.t_opt[j], self.t_tol[j] = sp.t_opt, sp.t_tol
-        self.native[j] = sp.home in (self.region.key, "*")
+        self.native[j] = is_native(sp, self.region)
         self.hab_ok[j] = bool(set(sp.habitats) & hab)
         self.present[j] = True
         kv = self.kv
@@ -242,7 +242,7 @@ class PopulationModel:
             existing = existing[existing != j]
             if len(existing) == 0:
                 continue
-            familiar = sp.home == pred.home
+            familiar = sp.home == pred.home or (self.native[j] and self.native[k])
             v_mean = float(np.mean(self.v[existing, k]))
             v = v_mean * w * (1.0 if familiar else 0.6)
             self.v[j, k] = v
@@ -252,7 +252,7 @@ class PopulationModel:
                 self.toxic_naive[j, k] = 1.0
         # bu tür zehirli bir yabancı türü avlıyorsa
         for i, prey in enumerate(self.species[:-1]):
-            if prey.toxic and self.link[i, j] and prey.home != sp.home:
+            if prey.toxic and self.link[i, j] and prey.home != sp.home and not self.native[i]:
                 self.toxic_naive[i, j] = 1.0
         self._update_dt()
         return j

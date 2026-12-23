@@ -88,14 +88,31 @@ Simülasyon sonuçları gözlem değil, model tahminidir. Kısa bir simülasyon 
 5. **Küresel ısınma** (Büyük Set Resifi, +2,5 °C): mercanlar çöker, algler yayılır.
 6. **Restorasyon** (kurtsuz çayıra 30 kurt): wapiti ↓, söğüt ve kunduz ↑.
 
-## Yol haritası (EvoLab 2.0)
+## EvoLab 2.0 — gerçek veri katmanı (1. parça)
 
-Bir sonraki aşama, bu sürümün üzerine adım adım kurulacak:
-- Kalıcı yan menülü araştırma paneli.
+- **Kalıcı yan menü (12 bölüm + Öğrenme Merkezi):** Küresel Dünya Gezgini, Ekosistem Gezgini, Tür Veri Tabanı, Evrim Laboratuvarı, Besin Ağı Analizi, Biyoçeşitlilik Analizi, NASA Uydu Merkezi, Veri Doğrulama Merkezi, İklim İzleme, Deney Laboratuvarı, Araştırma Raporları, Ayarlar.
+- **GBIF entegrasyonu** (`evolab/data/gbif.py`, anahtar gerekmez). Her tür için şu bilgiler getirilir:
+  - GBIF omurga taksonomisi
+  - koordinatlı gözlem kayıtları
+  - yıllara göre kayıt sayısı
+  - kayıt türü ve lisans dağılımı
+  - model bölgesi içindeki kayıt sayısı
+  - küresel yoğunluk haritası
+
+  Gözlemler 3B kürede ayrı bir katman olarak da gösterilir.
+- **Kaynak kaydı ve doğrulama** (`evolab/data/provenance.py`, `evolab/data/verification.py`).
+  - Her veri kümesi için kurum, tarih, dönem, çözünürlük, birim, işleme yöntemi, kalite bayrakları, belirsizlik, lisans ve atıf saklanır.
+  - Doğrulama yalnızca beş nitel durum kullanır: kaynak doğrulandı, çapraz kontrol edildi, kısmen doğrulandı, yetersiz kanıt, çelişkili gözlemler.
+  - Uydurma yüzde ya da puan yoktur.
+- **Performans ve güvenilirlik** (`evolab/data/http.py`): 7 günlük disk önbelleği, geçici hatalarda yeniden deneme, ağ hatasında tarihli eski önbelleğe dönüş ve veri alma günlüğü.
+- **API anahtarları** (FIRMS, IUCN, Earthdata) yalnızca ortam değişkenlerinden okunur ve hiçbir yerde gösterilmez. Gereksinimler Ayarlar → Veri kaynakları sayfasında listelenir.
+
+## Yol haritası (EvoLab 2.0 — sonraki parçalar)
+
 - NASA GIBS, MODIS, Landsat, GEDI ve FIRMS uydu katmanları.
-- GBIF tür gözlemleri.
-- Veri doğrulama merkezi.
-- Deney laboratuvarı.
-- PDF ve CSV rapor üretici.
+- IUCN Red List entegrasyonu (belirteçle).
+- Nuh'un Gemisi için CSV içe aktarma iş akışı.
+- Uydu ve gözlem verilerinin çapraz doğrulaması.
+- PDF ve CSV rapor üretici, grafik dışa aktarma.
 
 Gerçek verinin kullanılamadığı yerlerde sahte veri gösterilmeyecek.

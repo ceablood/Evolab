@@ -265,3 +265,61 @@ def pyramid(ui: UI, rect, levels, title="Biyokütle piramidi", compare=None):
                 msg += f"\nKontrol (A): {fmt_num(compare[i])} kg/km²"
             ui.tooltip(msg)
     text(surf, "Logaritmik genişlik · çerçeve = kontrol ekosistemi (A)", (rect.x, rect.bottom - 14), 11, T.DIM)
+
+
+def bar_chart(ui: UI, rect, items, title="", unit="", source="", color=T.BLUE, x_label=""):
+    """items: [(x etiketi/değeri, sayı)] — dikey çubuklar (ör. yıllara göre kayıt sayısı)."""
+    surf = ui.surf
+    rect = pygame.Rect(rect)
+    if title:
+        text(surf, title, (rect.x, rect.y), 14, T.TEXT, bold=True)
+        if unit:
+            text(surf, unit, (rect.right, rect.y + 2), 12, T.MUTED, anchor="topright")
+    top = rect.y + (24 if title else 4)
+    plot = pygame.Rect(rect.x + 52, top + 6, rect.w - 60, rect.bottom - top - 6 - (34 if source else 20))
+    pygame.draw.rect(surf, T.BG2, plot, border_radius=6)
+    if not items:
+        text(surf, "Veri yok", plot.center, 13, T.DIM, anchor="center")
+        return
+    vmax = max(c for _, c in items) or 1
+    lo, hi, step = _nice(0, vmax)
+    v = lo
+    while v <= hi + 1e-9:
+        yy = plot.bottom - (v - lo) / (hi - lo) * plot.h
+        pygame.draw.line(surf, (24, 38, 62), (plot.x, yy), (plot.right, yy))
+        text(surf, fmt_num(v), (plot.x - 6, yy), 11, T.DIM, anchor="midright")
+        v += step
+    n = len(items)
+    bw = plot.w / n
+    label_every = max(1, int(n / 10))
+    for i, (x, c) in enumerate(items):
+        h = c / (hi - lo) * plot.h
+        r = pygame.Rect(plot.x + i * bw + 1, plot.bottom - h, max(1, bw - 2), h)
+        hov = ui.hover(pygame.Rect(plot.x + i * bw, plot.y, bw, plot.h))
+        pygame.draw.rect(surf, T.mix(color, (255, 255, 255), 0.3) if hov else color, r)
+        if i % label_every == 0:
+            text(surf, str(x), (r.centerx, plot.bottom + 3), 11, T.DIM, anchor="midtop")
+        if hov:
+            ui.tooltip(f"{x}: {fmt_num(c)} {unit}".strip())
+    if x_label:
+        text(surf, x_label, (plot.right, plot.bottom + 3), 11, T.DIM, anchor="topright")
+    if source:
+        text(surf, "Kaynak: " + source, (rect.x, rect.bottom - 14), 11, T.DIM, max_w=rect.w)
+
+
+def hbars(ui: UI, rect, items, color=T.TEAL, unit=""):
+    """items: [(etiket, sayı)] — yatay oran çubukları."""
+    surf = ui.surf
+    rect = pygame.Rect(rect)
+    tot = sum(c for _, c in items) or 1
+    rh = 20
+    for i, (lab, c) in enumerate(items):
+        y = rect.y + i * rh
+        if y + rh > rect.bottom:
+            break
+        text(surf, lab, (rect.x, y + 2), 12, T.TEXT, max_w=rect.w * 0.40)
+        bx = rect.x + rect.w * 0.42
+        bwid = rect.w * 0.24
+        pygame.draw.rect(surf, T.BG2, (bx, y + 5, bwid, 9), border_radius=4)
+        pygame.draw.rect(surf, color, (bx, y + 5, max(2, bwid * c / tot), 9), border_radius=4)
+        text(surf, f"{fmt_num(c)} (%{c / tot * 100:.0f})", (rect.right, y + 2), 11, T.MUTED, anchor="topright")

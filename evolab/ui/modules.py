@@ -15,7 +15,7 @@ from ..core import biodiversity as bio
 from ..core.education import CONCEPTS, CONCEPT_BY_KEY, ASSUMPTIONS
 from ..core.evolution import TRAITS, TRAIT_NAMES, TRAIT_UNITS, display as trait_display
 from ..core.scenarios import SCENARIOS, ScenarioRun
-from ..core.species_db import (SPECIES, GROUP_NAMES, IUCN_NAMES, CLASS_NAMES, HABITAT_NAMES, DATA_QUALITY,
+from ..core.species_db import (is_native, SPECIES, GROUP_NAMES, IUCN_NAMES, CLASS_NAMES, HABITAT_NAMES, DATA_QUALITY,
                                REGIONS)
 
 SRC_MODEL = "EvoLab simülasyonu — model tahmini (gözlem değildir)"
@@ -98,35 +98,29 @@ def draw_overview(app, rect, dt):
         if x > c.right - 90:
             x = c.x
             y += 24
-    # çevre değişikliği
-    c2 = card(app, pygame.Rect(left.x, left.y + 342, left.w, rect.h - 342), "ÇEVREYİ DEĞİŞTİR (yalnız B)", "climate")
-    if app.env_draft is None:
-        app.env_draft = dict(temp_offset=B.env.temp_offset, precip_change=B.env.precip_change,
-                             habitat_loss=B.env.habitat_loss)
-    d = app.env_draft
-    y = c2.y + 26
-    d["temp_offset"] = ui.slider("env_t", (c2.x, y, c2.w, 14), d["temp_offset"], -6, 6, lambda v: f"{v:+.1f} °C",
-                                 0.5, T.ORANGE, "Sıcaklık değişimi")
-    y += 50
-    d["precip_change"] = ui.slider("env_p", (c2.x, y, c2.w, 14), d["precip_change"], -0.6, 0.6,
-                                   lambda v: f"{v*100:+.0f} %", 0.05, T.BLUE, "Yağış değişimi")
-    y += 50
-    d["habitat_loss"] = ui.slider("env_h", (c2.x, y, c2.w, 14), d["habitat_loss"], 0, 0.8,
-                                  lambda v: f"%{v*100:.0f}", 0.05, T.RED, "Yaşam alanı kaybı")
-    y += 30
-    changed = (abs(d["temp_offset"] - B.env.temp_offset) > 1e-9 or abs(d["precip_change"] - B.env.precip_change) > 1e-9
-               or abs(d["habitat_loss"] - B.env.habitat_loss) > 1e-9)
-    if ui.button((c2.x, c2.bottom - 40, c2.w, 40), "Değişikliği uygula…", "primary" if changed else "default",
-                 enabled=changed and app.live):
-        dd = dict(d)
-        lines = [f"Deney ekosisteminde (B): sıcaklık {dd['temp_offset']:+.1f} °C, yağış {dd['precip_change']*100:+.0f}%, "
-                 f"yaşam alanı kaybı %{dd['habitat_loss']*100:.0f}.",
-                 "Olası sonuçlar: ısıl toleransının dışına çıkan türlerde stres ve ölüm, bitki üretiminin azalması, "
-                 "besin ağı boyunca dolaylı etkiler. Türler kuşaklar boyunca kısmen uyum sağlayabilir; bu anında olmaz."]
-        app.modal = {"type": "confirm", "title": "Çevre değişikliği uygulansın mı?", "lines": lines, "yes": "Uygula",
-                     "action": lambda: (app.session.set_environment(**dd), app.toast("Çevre değişikliği uygulandı"))}
-    if not app.live:
-        text(scr, "Geçmiş görünümünde değişiklik yapılamaz.", (c2.x, c2.bottom - 60), 12, T.YELLOW)
+    # iklim özeti
+    c2 = card(app, pygame.Rect(left.x, left.y + 342, left.w, rect.h - 342), "İKLİM VE ÇEVRE DURUMU (B)", "climate")
+    y = c2.y
+    env = B.env
+    rows = [("Sıcaklık sapması", f"{env.temp_offset:+.1f} °C".replace(".", ",")),
+            ("Kademeli ısınma", f"{env.warming_rate:+.2f} °C/yıl (en çok {env.warming_max:+.1f})".replace(".", ",")
+             if env.warming_rate else "yok"),
+            ("Yağış değişimi", f"{env.precip_change*100:+.0f} %"),
+            ("Yaşam alanı kaybı", f"%{env.habitat_loss*100:.0f}")]
+    for a, b in rows:
+        text(scr, a, (c2.x, y), 13, T.MUTED)
+        text(scr, b, (c2.right, y), 13, T.TEXT, anchor="topright")
+        y += 24
+    stressed = _thermal_table(B)[:3]
+    y += 6
+    text(scr, "En çok ısıl stres altındaki türler", (c2.x, y), 12, T.GREEN, bold=True)
+    y += 20
+    for name, suit, stress in stressed:
+        text(scr, name, (c2.x, y), 12, T.TEXT, max_w=c2.w - 120)
+        text(scr, f"uygunluk %{suit*100:.0f}", (c2.right, y), 12, T.ORANGE if suit < 0.9 else T.MUTED, anchor="topright")
+        y += 20
+    if ui.button((c2.x, c2.bottom - 40, c2.w, 40), "İklim İzleme'de değiştir  →"):
+        app.set_module("climate")
 
     # sahne
     right = pygame.Rect(left.right + 14, rect.y, rect.right - left.right - 14, rect.h)
@@ -213,7 +207,7 @@ def draw_species(app, rect, dt):
         if alive[i]:
             arrow, c = ("▲", T.GREEN) if tr > 0.05 else (("▼", T.RED) if tr < -0.05 else ("■", T.DIM))
             text(scr, f"{arrow} {tr*100:+.0f}%", (row.right - 8, row.y + 6), 12, c, anchor="topright")
-        if s.home not in (B.region.key, "*"):
+        if not is_native(s, B.region):
             chip(scr, "yabancı", (row.right - 66, row.y + 24), (90, 50, 30), size=10)
         elif s.is_animal and not s.is_decomposer:
             chip(scr, s.iucn, (row.right - 34, row.y + 24), _iucn_color(s.iucn), size=10)
@@ -233,7 +227,13 @@ def draw_species(app, rect, dt):
         card(app, pr)
         text(scr, "Bir tür seçin", pr.center, 16, T.MUTED, anchor="center")
         return
-    draw_profile(app, pr)
+    app.species_tab = ui.segmented((pr.x, pr.y, 420, 32), ["Araştırma profili", "Gözlemler ve dağılım (GBIF)"],
+                                   app.species_tab, 12)
+    pr2 = pygame.Rect(pr.x, pr.y + 40, pr.w, pr.h - 40)
+    if app.species_tab == 0:
+        draw_profile(app, pr2)
+    else:
+        draw_gbif_tab(app, pr2)
 
 
 def _iucn_color(c):
@@ -329,7 +329,7 @@ def draw_profile(app, pr):
         chip(scr, DATA_QUALITY[k], (rx, qy), T.mix(colq, T.BG, 0.65), size=10)
         text(scr, a, (rx + 200, qy + 2), 11, T.MUTED, max_w=c.right - rx - 200)
         qy += 22
-    if sp.home not in (B.region.key, "*"):
+    if not is_native(sp, B.region):
         paragraph(scr, "Bu tür bu bölgenin yerlisi değildir; yerli türlerle etkileşimleri tahmini parametrelerle "
                        "modellenmiştir.", (rx, qy + 6), c.right - rx, 12, T.YELLOW)
 
@@ -800,7 +800,8 @@ def _start_scenario(app, sc):
     app.load_region(sc.region, pre=sc.pre)
     app.scenario_run = ScenarioRun(sc, app.session)
     app.scenario_key = sc.key
-    app.module = "scenarios"
+    app.set_module("experiment")
+    app.experiment_tab = 1
     app.running = True
     if sc.focus:
         app.selected = sc.focus[0]
@@ -882,3 +883,420 @@ def draw_model(app, rect, dt):
         app.modal = {"type": "confirm", "title": "Yeniden başlatılsın mı?",
                      "lines": ["Simülasyon yeni ayarlarla baştan yüklenecek; tüm değişiklikler silinecek."],
                      "yes": "Yeniden başlat", "action": lambda: app.load_region(key)}
+
+
+# ================================================================ 2.0 MODÜLLERİ
+def draw_need_region(app, rect):
+    ui, scr = app.ui, app.screen
+    c = card(app, rect)
+    text(scr, "Bu modül için bir ekosistem yüklenmeli", (rect.centerx, rect.centery - 40), 20, T.TEXT, bold=True,
+         anchor="center")
+    text(scr, "Küresel Dünya Gezgini'nden bir bölge seçip 'Ekosistemi yükle' düğmesine basın.",
+         (rect.centerx, rect.centery - 8), 14, T.MUTED, anchor="center")
+    if ui.button((rect.centerx - 130, rect.centery + 24, 260, 44), "Dünya Gezgini'ne git  →", "primary"):
+        app.set_module("earth")
+
+
+def _thermal_table(B):
+    """(ad, ısıl uygunluk 0–1, stres hızı) — yalnız canlı türler, en kötüden iyiye."""
+    out = []
+    T_now = B.temperature
+    topt = B.evo.t_opt()
+    alive = B.alive()
+    for i, sp in enumerate(B.species):
+        if sp.is_detritus or not alive[i]:
+            continue
+        exc = max(0.0, abs(T_now - topt[i]) - B.pop.t_tol[i]) / B.pop.t_tol[i]
+        suit = math.exp(-exc ** 2)
+        out.append((sp.name, suit, 1.5 * B.pop.pb[i] * exc ** 2))
+    out.sort(key=lambda r: r[1])
+    return out
+
+
+STATUS_HELP = ("Kaynak doğrulandı: veri resmî kaynaktan alındı ve taksonomi eşleşmesi kesin.\n"
+               "Çapraz kontrol edildi: gözlemler, modelin türü yerleştirdiği bölgeyle örtüşüyor.\n"
+               "Kısmen doğrulandı: ad bulanık ya da üst taksonla eşleşti.\n"
+               "Yetersiz kanıt: kayıt yok ya da kaynağa erişilemedi.\n"
+               "Çelişkili gözlemler: model ile gözlem kayıtları uyuşmuyor (kayıt yokluğu ≠ tür yokluğu).")
+
+
+def status_chip(scr, status, pos, size=11):
+    from ..data.provenance import STATUSES
+    lab, col = STATUSES.get(status, ("?", T.MUTED))
+    return chip(scr, lab, pos, T.mix(col, T.BG, 0.55), fg=T.TEXT, size=size)
+
+
+def draw_gbif_tab(app, pr):
+    from ..data.gbif import BASIS, LICENSES
+    ui, scr = app.ui, app.screen
+    sp = SPECIES[app.selected]
+    c = card(app, pr)
+    job = app.gbif_jobs.get(sp.key)
+    text(scr, f"{sp.name} — gerçek gözlem kayıtları", (c.x, c.y), 18, T.TEXT, bold=True, max_w=c.w - 320)
+    text(scr, "Kaynak: GBIF (Global Biodiversity Information Facility) · anahtar gerektirmez", (c.x, c.y + 26), 12,
+         T.MUTED)
+    if job is None:
+        paragraph(scr, "Bu türün GBIF'teki koordinatlı gözlem kayıtları, taksonomisi, yıllara göre kayıt sayısı, "
+                       "lisansları ve küresel yoğunluk haritası internetten indirilecek. İndirilen veriler önbelleğe "
+                       "alınır ve Veri Doğrulama Merkezi'ne kaynak bilgisiyle kaydedilir.", (c.x, c.y + 60), c.w, 14,
+                  T.TEXT)
+        if ui.button((c.x, c.y + 130, 260, 44), "GBIF verilerini getir", "primary"):
+            app.start_gbif(sp.key)
+        return
+    if job["state"] == "loading":
+        text(scr, "GBIF'ten veri alınıyor…", (c.x, c.y + 70), 15, T.TEXT)
+        bar(scr, pygame.Rect(c.x, c.y + 100, 400, 10), job["progress"])
+        text(scr, "Taksonomi eşleştirme → sayımlar ve yıllar → bölge sayımı → örnek kayıtlar → yoğunluk haritası",
+             (c.x, c.y + 120), 12, T.DIM)
+        return
+    prof = job["profile"]
+    if job["state"] == "error" and (prof is None or prof.record is None):
+        text(scr, "Veri alınamadı", (c.x, c.y + 64), 16, T.RED, bold=True)
+        paragraph(scr, str(job["error"]) + "\nİnternet bağlantısını kontrol edin. Hata, Veri Doğrulama Merkezi'ndeki "
+                       "alma günlüğüne kaydedildi. Uydurma veri gösterilmez.", (c.x, c.y + 92), c.w, 13, T.TEXT)
+        if ui.button((c.x, c.y + 170, 180, 40), "Yeniden dene"):
+            app.start_gbif(sp.key, force=True)
+        return
+    rec = prof.record
+    # durum satırı
+    x = c.right
+    if rec:
+        st = status_chip(scr, rec.verification, (0, -100))
+        status_chip(scr, rec.verification, (c.right - st.w, c.y))
+        if ui.hover(pygame.Rect(c.right - st.w, c.y, st.w, st.h)):
+            ui.tooltip(STATUS_HELP)
+    fresh = rec.retrieval_date if rec else "—"
+    note = f"Alındı: {fresh}" + (" · önbellekten" if prof.from_cache else "") + (
+        " · AĞ HATASI: eski önbellek gösteriliyor" if prof.stale else "")
+    text(scr, note, (c.right, c.y + 26), 11, T.ORANGE if prof.stale else T.DIM, anchor="topright")
+    if prof.error and not prof.count:
+        paragraph(scr, prof.error, (c.x, c.y + 56), c.w, 13, T.YELLOW)
+        return
+    # harita
+    mw = int(c.w * 0.62)
+    from .worldmap import draw_distribution
+    m = draw_distribution(ui, pygame.Rect(c.x, c.y + 52, mw, mw // 2), app.earth, prof, app.session.region)
+    ly = m.bottom + 6
+    pygame.draw.circle(scr, (240, 120, 60), (m.x + 6, ly + 7), 5)
+    text(scr, "Gözlem yoğunluğu (GBIF, tüm kayıtlar)", (m.x + 16, ly), 11, T.TEXT)
+    pygame.draw.circle(scr, (255, 214, 90), (m.x + 270, ly + 7), 3)
+    text(scr, f"Örnek kayıt ({len(prof.points)})", (m.x + 280, ly), 11, T.TEXT)
+    pygame.draw.line(scr, (80, 230, 255), (m.x, ly + 25), (m.x + 20, ly + 25), 2)
+    text(scr, "Model dağılımı: simüle edilen bölgenin yaklaşık sınırı (model varsayımı, gözlem değil)",
+         (m.x + 26, ly + 18), 11, T.TEXT, max_w=m.w - 26)
+    # yan bilgi
+    rx = m.right + 20
+    rw = c.right - rx
+    y = c.y + 52
+    mt = prof.match
+    text(scr, "TAKSONOMİ (GBIF omurgası)", (rx, y), 11, T.GREEN, bold=True)
+    y += 18
+    for lab, k in (("Âlem", "kingdom"), ("Şube", "phylum"), ("Sınıf", "class"), ("Takım", "order"),
+                   ("Familya", "family"), ("Cins", "genus"), ("Ad", "scientificName")):
+        if mt.get(k):
+            text(scr, lab, (rx, y), 12, T.MUTED)
+            text(scr, str(mt[k]), (rx + 70, y), 12, T.TEXT, max_w=rw - 70)
+            y += 18
+    y += 8
+    text(scr, "KAYIT SAYILARI", (rx, y), 11, T.GREEN, bold=True)
+    y += 18
+    text(scr, f"Küresel: {fmt_num(prof.count)}", (rx, y), 13, T.TEXT, bold=True)
+    y += 20
+    if prof.region_count is not None:
+        text(scr, f"Model bölgesinde: {fmt_num(prof.region_count)}", (rx, y), 13, T.TEXT, bold=True)
+        y += 20
+    text(scr, "Kayıt sayısı ≠ birey sayısı", (rx, y), 11, T.DIM)
+    y += 20
+    text(scr, "KAYIT TÜRÜ", (rx, y), 11, T.GREEN, bold=True)
+    y += 18
+    from .charts import hbars, bar_chart
+    hbars(ui, pygame.Rect(rx, y, rw, 20 * min(4, len(prof.basis))),
+          [(BASIS.get(k, k), v) for k, v in prof.basis[:4]], T.TEAL)
+    y += 20 * min(4, len(prof.basis)) + 8
+    text(scr, "LİSANSLAR", (rx, y), 11, T.GREEN, bold=True)
+    y += 18
+    hbars(ui, pygame.Rect(rx, y, rw, 20 * min(3, len(prof.licenses))),
+          [(LICENSES.get(k, k), v) for k, v in prof.licenses[:3]], T.PURPLE)
+    # alt: yıllar
+    by = ly + 44
+    y += 20 * min(3, len(prof.licenses)) + 10
+    yrs = [(yy, cc) for yy, cc in prof.years if yy >= 1950]
+    bar_chart(ui, pygame.Rect(c.x, by, mw, c.bottom - by - 4), yrs, "Yıllara göre gözlem kaydı sayısı (1950+)",
+              "kayıt", "GBIF.org — gözlem çabasındaki artışı da yansıtır, popülasyon eğilimi değildir", T.BLUE)
+    # atıf ve doğrulama notları
+    ny = max(by, y)
+    text(scr, "DOĞRULAMA NOTLARI", (rx, ny), 11, T.GREEN, bold=True)
+    ny += 18
+    for n_ in (rec.verification_notes if rec else [])[:6]:
+        from .gui import wrap
+        need = len(wrap("• " + n_, 11, rw)) * 16
+        if ny + need > c.bottom - 50:
+            text(scr, "… tümü Veri Doğrulama Merkezi'nde", (rx, ny), 11, T.DIM)
+            break
+        ny += paragraph(scr, "• " + n_, (rx, ny), rw, 11, T.TEXT) + 2
+    paragraph(scr, "Atıf: " + (rec.attribution if rec else ""), (rx, c.bottom - 44), rw, 10, T.DIM)
+    if ui.button((c.right - 90, c.y + 44, 90, 26), "Yenile", "ghost", size=12,
+                 tip="Önbelleği yok sayıp yeniden indir (7 günlük önbellek)"):
+        from ..data import http
+        app.start_gbif(sp.key, force=True)
+
+
+def draw_verify(app, rect, dt):
+    from ..data.provenance import registry, STATUSES, KINDS
+    from ..data.http import read_log
+    ui, scr = app.ui, app.screen
+    recs = registry().all()
+    lw = 470
+    lc = card(app, pygame.Rect(rect.x, rect.y, lw, rect.h * 0.62), f"İÇE AKTARILAN VERİ KÜMELERİ ({len(recs)})")
+    if not recs:
+        paragraph(scr, "Henüz içe aktarılmış veri yok. Tür Veri Tabanı → 'Gözlemler ve dağılım (GBIF)' sekmesinden bir "
+                       "türün gerçek kayıtlarını getirin; her veri kümesi burada kaynak bilgileriyle listelenir.",
+                  (lc.x, lc.y), lc.w, 13, T.MUTED)
+    off = ui.scroll_area("verify_list", lc, len(recs) * 56)
+    ui.set_clip(lc)
+    for k, r in enumerate(recs):
+        row = pygame.Rect(lc.x, lc.y + k * 56 - off, lc.w - 8, 52)
+        sel = app.verify_sel == r.id
+        if sel or ui.hover(row):
+            pygame.draw.rect(scr, T.PANEL3 if sel else T.PANEL2, row, border_radius=6)
+        text(scr, r.subject, (row.x + 10, row.y + 6), 13, T.TEXT, max_w=row.w - 170)
+        text(scr, f"{r.source_institution.split(' ve ')[0]} · {r.retrieval_date}", (row.x + 10, row.y + 28), 11,
+             T.MUTED, max_w=row.w - 170)
+        st = status_chip(scr, r.verification, (0, -100))
+        status_chip(scr, r.verification, (row.right - st.w - 8, row.y + 8))
+        if ui.clicked(row):
+            app.verify_sel = r.id
+    ui.set_clip(None)
+    # durum açıklamaları
+    sc = card(app, pygame.Rect(rect.x, lc.bottom + 30, lw, rect.bottom - lc.bottom - 30), "DURUM TANIMLARI")
+    y = sc.y
+    for key, (lab, col) in STATUSES.items():
+        status_chip(scr, key, (sc.x, y))
+        y += 24
+    paragraph(scr, "Yüzde ya da güven puanı uydurulmaz. Gözlem, model tahmini ve simülasyon öngörüsü ayrı tutulur; "
+                   "korelasyon nedensellik olarak yorumlanmaz.", (sc.x + 190, sc.y), sc.w - 190, 12, T.MUTED)
+    # ayrıntı
+    dr = pygame.Rect(rect.x + lw + 14, rect.y, rect.w - lw - 14, rect.h * 0.62)
+    dc = card(app, dr, "VERİ KÜMESİ AYRINTILARI")
+    sel = next((r for r in recs if r.id == app.verify_sel), recs[0] if recs else None)
+    if sel:
+        fields = [("Kaynak kurum", sel.source_institution), ("Veri kümesi", sel.dataset_name),
+                  ("Veri türü", KINDS.get(sel.kind, sel.kind)), ("Alınma tarihi", sel.retrieval_date +
+                   (" (önbellek)" if sel.from_cache else "") + (" — ESKİ ÖNBELLEK" if sel.stale else "")),
+                  ("Gözlem dönemi", sel.observation_period), ("Coğrafi kapsam", sel.coordinates),
+                  ("Mekânsal çözünürlük", sel.spatial_resolution), ("Zamansal çözünürlük", sel.temporal_resolution),
+                  ("Ölçü birimi", sel.units), ("İşleme yöntemi", sel.processing_method),
+                  ("Kalite bayrakları", ", ".join(f"{k}={v}" for k, v in sel.quality_flags.items())),
+                  ("Belirsizlik", sel.uncertainty), ("Lisans", sel.license), ("Atıf", sel.attribution),
+                  ("Özgün kaynak", sel.reference)]
+        off = ui.scroll_area("verify_detail", dc, 900)
+        ui.set_clip(dc)
+        y = dc.y - off
+        for a, b in fields:
+            text(scr, a, (dc.x, y), 12, T.MUTED)
+            y += paragraph(scr, str(b), (dc.x + 170, y), dc.w - 180, 12, T.TEXT) + 6
+        y += 6
+        text(scr, "Doğrulama notları", (dc.x, y), 12, T.GREEN, bold=True)
+        y += 20
+        for n_ in sel.verification_notes:
+            y += paragraph(scr, "• " + n_, (dc.x, y), dc.w - 10, 12, T.TEXT) + 4
+        ui.set_clip(None)
+    # alma günlüğü
+    lg = card(app, pygame.Rect(dr.x, dr.bottom + 12, dr.w, rect.bottom - dr.bottom - 12), "VERİ ALMA GÜNLÜĞÜ (son 40)")
+    log = list(reversed(read_log(40)))
+    fails = sum(1 for e in log if not e["ok"])
+    text(scr, f"{fails} başarısız istek", (lg.right, lg.y - 26), 11, T.RED if fails else T.DIM, anchor="topright")
+    off = ui.scroll_area("fetch_log", lg, len(log) * 18)
+    ui.set_clip(lg)
+    for k, e in enumerate(log):
+        y = lg.y + k * 18 - off
+        col = T.TEXT if e["ok"] else T.RED
+        text(scr, e["time"].replace("T", " "), (lg.x, y), 11, T.DIM)
+        text(scr, ("önbellek" if e.get("from_cache") else e["status"]), (lg.x + 130, y), 11, col, max_w=150)
+        text(scr, e["url"].replace("https://", ""), (lg.x + 290, y), 11, T.MUTED, max_w=lg.w - 300)
+    ui.set_clip(None)
+
+
+def draw_climate(app, rect, dt):
+    ui, scr = app.ui, app.screen
+    A, B = app.engines()
+    s = app.session
+    left = pygame.Rect(rect.x, rect.y, 420, rect.h)
+    c2 = card(app, left, "ÇEVREYİ DEĞİŞTİR (yalnız deney ekosistemi B)", "climate")
+    if app.env_draft is None:
+        app.env_draft = dict(temp_offset=B.env.temp_offset, precip_change=B.env.precip_change,
+                             habitat_loss=B.env.habitat_loss, warming_rate=B.env.warming_rate,
+                             warming_max=B.env.warming_max or 2.0)
+    d = app.env_draft
+    d.setdefault("warming_rate", 0.0)
+    d.setdefault("warming_max", 2.0)
+    y = c2.y + 26
+    for key, lo, hi, step, fmt, col, lab in (
+            ("temp_offset", -6, 6, 0.5, lambda v: f"{v:+.1f} °C", T.ORANGE, "Ani sıcaklık değişimi"),
+            ("warming_rate", 0, 0.2, 0.01, lambda v: f"{v:+.2f} °C/yıl", T.RED, "Kademeli ısınma hızı"),
+            ("warming_max", 0.5, 6, 0.5, lambda v: f"en çok {v:+.1f} °C", T.RED, "Isınma üst sınırı"),
+            ("precip_change", -0.6, 0.6, 0.05, lambda v: f"{v*100:+.0f} %", T.BLUE, "Yağış değişimi"),
+            ("habitat_loss", 0, 0.8, 0.05, lambda v: f"%{v*100:.0f}", T.RED, "Yaşam alanı kaybı")):
+        d[key] = ui.slider("env_" + key, (c2.x, y, c2.w, 14), d[key], lo, hi, fmt, step, col, lab)
+        y += 52
+    cur = dict(temp_offset=B.env.temp_offset, precip_change=B.env.precip_change, habitat_loss=B.env.habitat_loss,
+               warming_rate=B.env.warming_rate, warming_max=B.env.warming_max or 2.0)
+    changed = any(abs(d[k] - cur[k]) > 1e-9 for k in cur)
+    paragraph(scr, "Değişiklik yalnızca deney ekosistemine (B) uygulanır; kontrol (A) aynı kalır. Türler kuşaklar "
+                   "boyunca kısmen uyum sağlayabilir — bu anında olmaz.", (c2.x, y), c2.w, 12, T.MUTED)
+    if ui.button((c2.x, c2.bottom - 40, c2.w, 40), "Değişikliği uygula…", "primary" if changed else "default",
+                 enabled=changed and app.live):
+        dd = dict(d)
+        dd["warming_start"] = s.t
+        lines = [f"Deney ekosisteminde (B): ani sıcaklık {dd['temp_offset']:+.1f} °C, kademeli ısınma "
+                 f"{dd['warming_rate']:+.2f} °C/yıl (en çok {dd['warming_max']:+.1f} °C), yağış "
+                 f"{dd['precip_change']*100:+.0f}%, yaşam alanı kaybı %{dd['habitat_loss']*100:.0f}.",
+                 "Olası sonuçlar: ısıl toleransının dışına çıkan türlerde stres ve ölüm, bitki üretiminin azalması, "
+                 "besin ağı boyunca dolaylı etkiler."]
+        if not dd["warming_rate"]:
+            dd.pop("warming_max")
+            dd.pop("warming_start")
+        app.modal = {"type": "confirm", "title": "Çevre değişikliği uygulansın mı?", "lines": lines, "yes": "Uygula",
+                     "action": lambda: (s.set_environment(**dd), app.toast("Çevre değişikliği uygulandı"))}
+    # grafikler
+    right = pygame.Rect(left.right + 14, rect.y, rect.right - left.right - 14, rect.h)
+    h1 = right.h * 0.45
+    cc = card(app, pygame.Rect(right.x, right.y, right.w / 2 - 6, h1))
+    xs, tb = s.index_series("temperature", "B", app.upto)
+    _, ta = s.index_series("temperature", "A", app.upto)
+    charts.line_chart(ui, cc, [dict(label="Deney (B)", color=T.ORANGE, xs=xs, ys=tb),
+                               dict(label="Kontrol (A)", color=T.CONTROL, xs=xs, ys=ta, dashed=True)],
+                      "Ortalama sıcaklık", "°C", "Senaryo girdisi (model varsayımı, ölçüm değil)",
+                      events=event_marks(app), fmt=lambda v: fmt_float(v, 1))
+    pc = card(app, pygame.Rect(right.x + right.w / 2 + 6, right.y, right.w / 2 - 6, h1))
+    xs, pb_ = s.index_series("plant_biomass", "B", app.upto)
+    _, pa_ = s.index_series("plant_biomass", "A", app.upto)
+    charts.line_chart(ui, pc, [dict(label="Deney (B)", color=T.GREEN, xs=xs, ys=pb_, area=True),
+                               dict(label="Kontrol (A)", color=T.CONTROL, xs=xs, ys=pa_, dashed=True)],
+                      "Bitki biyokütlesi (birincil üretim göstergesi)", "kg/km²", SRC_MODEL, events=event_marks(app))
+    tc = card(app, pygame.Rect(right.x, right.y + h1 + 12, right.w, right.h - h1 - 12),
+              "ISIL YAŞAM ALANI UYGUNLUĞU (B, şu an)", "climate")
+    rows = _thermal_table(B)
+    cols = 3
+    rh = 22
+    per = max(1, int(tc.h / rh))
+    cw = tc.w / cols
+    for k, (name, suit, stress) in enumerate(rows[: per * cols]):
+        x = tc.x + (k // per) * cw
+        y = tc.y + (k % per) * rh
+        text(scr, name, (x, y), 12, T.TEXT, max_w=cw * 0.55)
+        bar(scr, pygame.Rect(x + cw * 0.57, y + 6, cw * 0.25, 8), suit, T.GREEN if suit > 0.9 else (
+            T.YELLOW if suit > 0.5 else T.RED))
+        text(scr, f"%{suit*100:.0f}", (x + cw - 14, y), 11, T.MUTED, anchor="topright")
+
+
+def draw_experiment(app, rect, dt):
+    ui = app.ui
+    app.experiment_tab = ui.segmented((rect.x, rect.y, 460, 32),
+                                      ["Kontrol / deney karşılaştırması", "Hazır deneyler (senaryolar)"],
+                                      app.experiment_tab, 12)
+    inner = pygame.Rect(rect.x, rect.y + 42, rect.w, rect.h - 42)
+    if app.experiment_tab == 0:
+        draw_compare(app, inner, dt)
+    else:
+        draw_scenarios(app, inner, dt)
+
+
+def _planned(app, rect, title, intro, items, foot):
+    from ..data.sources import SOURCES, credential_present
+    ui, scr = app.ui, app.screen
+    c = card(app, rect)
+    text(scr, title, (c.x, c.y), 22, T.TEXT, bold=True)
+    chip(scr, "Sonraki sürümde etkinleşecek", (c.x, c.y + 36), (80, 60, 20), size=12)
+    y = c.y + 74
+    y += paragraph(scr, intro, (c.x, y), c.w * 0.7, 14, T.TEXT) + 16
+    for key, what in items:
+        src = next((s_ for s_ in SOURCES if s_.key == key), None)
+        if not src:
+            continue
+        r = pygame.Rect(c.x, y, c.w, 74)
+        pygame.draw.rect(scr, T.BG2, r, border_radius=8)
+        text(scr, src.name, (r.x + 14, r.y + 10), 14, T.TEXT, bold=True)
+        text(scr, src.institution, (r.x + 14, r.y + 30), 11, T.MUTED)
+        paragraph(scr, what, (r.x + 330, r.y + 10), r.w * 0.45, 12, T.TEXT)
+        cred = credential_present(src)
+        auth = {"none": "Anahtar gerekmez", "key": "API anahtarı gerekir", "account": "Earthdata hesabı gerekir",
+                "manual": "Elle içe aktarma"}[src.auth]
+        if cred is not None:
+            auth += " · " + ("tanımlı" if cred else "tanımlı değil")
+        chip(scr, auth, (r.right - T.font(11).size(auth)[0] - 30, r.y + 10),
+             (40, 90, 60) if (src.auth == "none" or cred) else (90, 60, 30), size=11)
+        y += 82
+    paragraph(scr, foot, (c.x, c.bottom - 40), c.w, 12, T.DIM)
+
+
+def draw_nasa(app, rect, dt):
+    _planned(app, rect, "NASA Uydu Merkezi",
+             "Bu modül NASA'nın resmî Yer gözlemi kaynaklarını bölgelerle eşleştirecek. Şu anda hiçbir uydu verisi "
+             "gösterilmiyor; uygulamada görülen küre renkleri temsilidir, uydu ölçümü değildir.",
+             [("gibs", "Gerçek renkli uydu görüntüsü, MODIS NDVI/EVI katmanları, tarih seçerek zaman içinde gezinme."),
+              ("appeears", "Seçilen bölge için MODIS NDVI/EVI zaman serileri, Landsat arazi örtüsü değişimi, GEDI kanopi "
+                           "yüksekliği ve yer üstü biyokütle tahminleri."),
+              ("firms", "Son günlerdeki aktif yangın tespitleri (konum, tarih, güven), bölge haritasında katman olarak.")],
+             "Kimlik bilgileri yalnızca ortam değişkenlerinden okunur ve hiçbir yerde gösterilmez. Ayrıntılar: Ayarlar → "
+             "Veri kaynakları.")
+
+
+def draw_reports(app, rect, dt):
+    ui, scr = app.ui, app.screen
+    c = card(app, rect)
+    text(scr, "Araştırma Raporları", (c.x, c.y), 22, T.TEXT, bold=True)
+    chip(scr, "Sonraki sürümde etkinleşecek", (c.x, c.y + 36), (80, 60, 20), size=12)
+    paragraph(scr, "Otomatik rapor üretici PDF ve CSV olarak şu bölümleri içerecek: seçilen ekosistem, başlangıç "
+                   "koşulları, veri kaynakları, NASA uydu gözlemleri, tür gözlemleri (GBIF), kullanıcı müdahaleleri, "
+                   "simülasyon parametreleri, popülasyon değişimleri, biyoçeşitlilik değişimleri, evrimsel sonuçlar, "
+                   "bilimsel sınırlılıklar, sonuçlar ve kaynakça.", (c.x, c.y + 80), c.w * 0.7, 14, T.TEXT)
+    paragraph(scr, "Raporlarda simülasyon öngörüleri hiçbir zaman gerçek ölçüm olarak sunulmayacak; her değerin "
+                   "türü (gözlem / model tahmini / simülasyon öngörüsü) açıkça etiketlenecek.", (c.x, c.y + 190),
+              c.w * 0.7, 14, T.MUTED)
+
+
+def draw_settings(app, rect, dt):
+    from ..data.sources import SOURCES, credential_present
+    from ..data.http import data_dir
+    ui, scr = app.ui, app.screen
+    app.settings_tab = ui.segmented((rect.x, rect.y, 420, 32), ["Veri kaynakları", "Model ve varsayımlar"],
+                                    app.settings_tab, 12)
+    inner = pygame.Rect(rect.x, rect.y + 42, rect.w, rect.h - 42)
+    if app.settings_tab == 1:
+        if app.session is None:
+            draw_need_region(app, inner)
+        else:
+            draw_model(app, inner, dt)
+        return
+    c = card(app, inner, "VERİ KAYNAKLARI VE ERİŞİM GEREKSİNİMLERİ")
+    y = c.y
+    for src in SOURCES:
+        r = pygame.Rect(c.x, y, c.w, 92)
+        pygame.draw.rect(scr, T.BG2, r, border_radius=8)
+        text(scr, src.name, (r.x + 14, r.y + 10), 14, T.TEXT, bold=True)
+        text(scr, src.institution + " · " + src.docs, (r.x + 14, r.y + 30), 11, T.MUTED, max_w=r.w * 0.5)
+        paragraph(scr, src.how_to, (r.x + 14, r.y + 50), r.w * 0.55, 11, T.TEXT)
+        st = {"active": ("Etkin", (40, 110, 70)), "planned": ("Planlandı", (80, 60, 20)),
+              "import": ("İçe aktarma iş akışı", (60, 60, 100))}[src.status]
+        chip(scr, st[0], (r.right - 170, r.y + 10), st[1], size=11)
+        cred = credential_present(src)
+        if src.env_var:
+            lab = f"{src.env_var}: " + ("tanımlı" if cred else "tanımlı değil")
+            chip(scr, lab, (r.right - 170, r.y + 36), (40, 90, 60) if cred else (90, 50, 40), size=10)
+        paragraph(scr, "Kullanım: " + src.use, (r.x + r.w * 0.58, r.y + 10), r.w * 0.24, 11, T.MUTED)
+        y += 100
+    cache = data_dir() / "cache"
+    files = list(cache.glob("*"))
+    size = sum(f.stat().st_size for f in files) / 1e6
+    text(scr, f"Önbellek: {len(files)//2} kayıt, {size:.1f} MB · klasör: {data_dir()}", (c.x, c.bottom - 30), 12,
+         T.MUTED, max_w=c.w - 200)
+    if ui.button((c.right - 180, c.bottom - 38, 180, 36), "Önbelleği temizle", "danger"):
+        def clear():
+            for f in cache.glob("*"):
+                f.unlink()
+            app.toast("Önbellek temizlendi")
+        app.modal = {"type": "confirm", "title": "Önbellek temizlensin mi?",
+                     "lines": ["İndirilen GBIF yanıtları silinecek; veri kümesi kayıtları ve günlük korunur. Veriler "
+                               "bir sonraki istekte yeniden indirilir."], "yes": "Temizle", "kind": "danger",
+                     "action": clear}

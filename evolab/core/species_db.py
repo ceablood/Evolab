@@ -955,6 +955,11 @@ def all_animals() -> list[Species]:
     return [s for s in SPECIES.values() if s.is_animal and not s.is_decomposer]
 
 
+def is_native(sp: Species, region: Region) -> bool:
+    """Tür bu bölgenin yerlisi mi? (bölgenin başlangıç tür listesinde ya da anavatanı burası)"""
+    return sp.key in region.densities or sp.home in (region.key, "*")
+
+
 def compatibility(sp: Species, region: Region) -> tuple[bool, list[str]]:
     """Bir türün bölgeye eklenip eklenemeyeceğini ve uyarıları döndürür."""
     warnings: list[str] = []
@@ -970,9 +975,9 @@ def compatibility(sp: Species, region: Region) -> tuple[bool, list[str]]:
                         "Ağır sıcaklık stresi beklenir.")
     elif dt > sp.t_tol:
         warnings.append("İklim türün tercih ettiğinden farklı; kısmi sıcaklık stresi olabilir.")
-    if sp.home not in (region.key, "*"):
+    if not is_native(sp, region):
         warnings.append("Yabancı (yerli olmayan) tür: yerli türler bu türle birlikte evrimleşmedi; "
                         "avlar savunmasız, avcılar tanımıyor olabilir.")
-    if sp.toxic and sp.home != region.key:
+    if sp.toxic and not is_native(sp, region):
         warnings.append("Zehirli tür: onu yemeye çalışan yerli avcılar zehirlenebilir.")
     return True, warnings

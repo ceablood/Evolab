@@ -10,7 +10,7 @@ from . import theme as T
 from .gui import text, paragraph, panel, chip, fmt_num, fmt_float, bar
 from ..core.education import CONCEPT_BY_KEY
 from ..core.foodweb import can_eat
-from ..core.species_db import SPECIES, REGIONS, GROUP_NAMES, IUCN_NAMES, CLASS_NAMES, compatibility
+from ..core.species_db import SPECIES, REGIONS, GROUP_NAMES, IUCN_NAMES, CLASS_NAMES, compatibility, is_native
 
 
 def _frame(app, w, h, title):
@@ -97,7 +97,7 @@ def draw_add(app):
         if q and q not in sp.name.lower() and q not in sp.sci.lower():
             continue
         cands.append(sp)
-    cands.sort(key=lambda sp: (sp.home != region.key, not compatibility(sp, region)[0], sp.name))
+    cands.sort(key=lambda sp: (not is_native(sp, region), not compatibility(sp, region)[0], sp.name))
     list_r = pygame.Rect(left.x, left.y + 48, left.w, left.h - 48)
     pygame.draw.rect(scr, T.BG2, list_r, border_radius=8)
     rh = 46
@@ -113,7 +113,7 @@ def draw_add(app):
             pygame.draw.rect(scr, T.PANEL3 if sel else T.PANEL2, row, border_radius=6)
         pygame.draw.circle(scr, T.GROUP_COLORS[sp.group], (row.x + 14, row.centery), 6)
         text(scr, sp.name, (row.x + 28, row.y + 5), 14, T.TEXT if ok else T.DIM, max_w=row.w - 40)
-        origin = "yerli (geri getirme)" if sp.home == region.key else (
+        origin = "yerli (geri getirme)" if is_native(sp, region) else (
             "anavatanı: " + (REGIONS[sp.home].name if sp.home in REGIONS else "geniş yayılış"))
         text(scr, f"{sp.sci} · {origin}", (row.x + 28, row.y + 24), 11, T.MUTED, max_w=row.w - 40)
         if ui.clicked(row):
@@ -174,7 +174,7 @@ def draw_add(app):
     text(scr, f"{fmt_num(amount)} {unit}", (dr.right - 10, y + 2), 14, T.TEXT, bold=True, anchor="topright")
     if ui.button((dr.right - 210, dr.bottom - 46, 200, 44), "Ekle…", "primary"):
         lines = [f"{sp.name} ({fmt_num(amount)} {unit}) deney ekosistemine (B) eklenecek. Kontrol (A) değişmeyecek."]
-        if sp.home != region.key:
+        if not is_native(sp, region):
             lines.append("Olası sonuçlar: yerli türlerle besin ve alan rekabeti, avcısı yoksa hızlı çoğalma, "
                          "saf avların hızla azalması, besin ağında zincirleme etkiler.")
         else:
